@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scroll Cinema — Scroll-Driven Video, No Lag</title>
+<meta name="description" content="A free, open-source template for scroll-scrubbed video pages. Buttery smooth, zero video-seek lag, built on a preloaded image sequence + GSAP.">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Fira+Code:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --bg-deep:#020203;
+    --bg-base:#050506;
+    --bg-elevated:#0d0d10;
+    --surface: rgba(255,255,255,0.045);
+    --surface-hover: rgba(255,255,255,0.08);
+    --foreground:#EDEDEF;
+    --foreground-muted:#9a9aa4;
+    --accent:#6C7BFF;
+    --accent-2:#9BE8FF;
+    --accent-soft: rgba(108,123,255,0.16);
+    --accent-glow: rgba(108,123,255,0.4);
+    --border: rgba(255,255,255,0.09);
+    --radius: 18px;
+    --ease: cubic-bezier(.16,1,.3,1);
+    --font: 'Inter', ui-sans-serif, sans-serif;
+    --font-mono: 'Fira Code', ui-monospace, monospace;
+  }
+
+  *{ margin:0; padding:0; box-sizing:border-box; }
+
+  html{ scroll-behavior:smooth; }
+  @media (prefers-reduced-motion: reduce){
+    html{ scroll-behavior:auto; }
+    *{ animation-duration:0.001ms !important; animation-iteration-count:1 !important; transition-duration:0.001ms !important; scroll-behavior:auto !important; }
+  }
+
+  html, body{
+    background:var(--bg-base);
+    color:var(--foreground);
+    font-family:var(--font);
+    overflow-x:hidden;
+  }
+
+  ::selection{ background:var(--accent); color:#fff; }
+  a{ color:inherit; }
+
+  /* film-grain texture, purely decorative */
+  .grain{
+    position:fixed; inset:0; z-index:90; pointer-events:none;
+    opacity:.035; mix-blend-mode:overlay;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* cursor glow */
+  .cursor-glow{
+    position:fixed; top:0; left:0; z-index:1;
+    width:520px; height:520px;
+    border-radius:50%;
+    background: radial-gradient(circle, var(--accent-soft), transparent 70%);
+    pointer-events:none;
+    transform: translate(-50%,-50%);
+    opacity:0;
+    transition: opacity .4s var(--ease);
+    filter: blur(10px);
+  }
+  .cursor-glow.on{ opacity:1; }
+
+  /* ---------- Nav ---------- */
+  .nav{
+    position:fixed;
+    top:0; left:0; right:0;
+    z-index:60;
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    padding: 18px clamp(20px,4vw,56px);
+    background: linear-gradient(to bottom, rgba(2,2,3,0.75), transparent);
+    pointer-events:none;
+  }
+  .nav *{ pointer-events:auto; }
+  .nav-brand{
+    display:flex;
+    align-items:center;
+    gap:10px;
+    font-weight:800;
+    font-size:1.05rem;
+    letter-spacing:-0.01em;
+  }
+  .nav-brand .dot{
+    width:9px; height:9px; border-radius:50%;
+    background:var(--accent);
+    box-shadow:0 0 14px var(--accent-glow);
+  }
+  .nav-link{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    font-size:.85rem;
+    font-weight:600;
+    color:var(--foreground-muted);
+    text-decoration:none;
+    border:1px solid var(--border);
+    padding:8px 16px;
+    border-radius:999px;
+    background:var(--surface);
+    backdrop-filter: blur(10px);
+    transition: color .2s var(--ease), background .2s var(--ease), border-color .2s var(--ease);
+    cursor:pointer;
+  }
+  .nav-link:hover{
+    color:var(--foreground);
+    background:var(--surface-hover);
+    border-color: rgba(255,255,255,0.18);
+  }
+  .nav-link svg{ width:16px; height:16px; }
+
+  .progress-bar{
+    position: fixed;
+    top:0; left:0;
+    height:2.5px;
+    width:100%;
+    background: rgba(255,255,255,.06);
+    z-index: 70;
+  }
+  .progress-bar-fill{
+    height:100%;
+    width:0%;
+    background: linear-gradient(90deg,var(--accent),var(--accent-2));
+    box-shadow: 0 0 12px var(--accent-glow);
+  }
+
+  /* ---------- Hero ---------- */
+  .hero{
+    min-height:100vh;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+    text-align:center;
+    padding: 12vh 6vw 8vh;
+    position:relative;
+    isolation:isolate;
+  }
+  .hero::before{
+    content:"";
+    position:absolute; inset:0;
+    background: radial-gradient(60% 50% at 50% 0%, rgba(108,123,255,0.2), transparent 70%);
+    z-index:-1;
+  }
+  .eyebrow{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    font-size:.78rem;
+    font-weight:700;
+    letter-spacing:.03em;
+    text-transform:uppercase;
+    color:var(--accent);
+    background:var(--accent-soft);
+    border:1px solid rgba(108,123,255,0.35);
+    padding:7px 16px;
+    border-radius:999px;
+    margin-bottom:28px;
+  }
+  .eyebrow .pulse{
+    width:6px; height:6px; border-radius:50%;
+    background:var(--accent-2);
+    box-shadow: 0 0 8px var(--accent-2);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  @keyframes pulse{ 0%,100%{ opacity:1; } 50%{ opacity:.3; } }
+
+  .hero h1{
+    font-size: clamp(2.6rem, 7vw, 5.6rem);
+    font-weight:900;
+    line-height:1.08;
+    letter-spacing:-0.03em;
+    max-width: 15ch;
+    margin-bottom:22px;
+    background: linear-gradient(180deg, #fff 30%, #a9acd6 100%);
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+  }
+  .hero h1 .accent{
+    background: linear-gradient(90deg,var(--accent),var(--accent-2));
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+  }
+  .hero p.lead{
+    max-width:600px;
+    font-size: clamp(1rem, 2vw, 1.2rem);
+    line-height:1.85;
+    color:var(--foreground-muted);
+    margin-bottom:40px;
+  }
+  .hero-actions{
+    display:flex;
+    gap:14px;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:center;
+  }
+
+  .btn{
+    display:inline-flex;
+    align-items:center;
+    gap:9px;
+    padding: 13px 28px;
+    border-radius: 999px;
+    font-weight:700;
+    font-size:.95rem;
+    text-decoration:none;
+    cursor:pointer;
+    border:1px solid transparent;
+    transition: transform .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
+  }
+  .btn:active{ transform: scale(0.97); }
+  .btn-primary{
+    background: linear-gradient(180deg,#7C8AFF,var(--accent));
+    color:#fff;
+    box-shadow: 0 8px 30px -8px var(--accent-glow);
+  }
+  .btn-primary:hover{ box-shadow: 0 10px 40px -4px var(--accent-glow); transform: translateY(-2px); }
+  .btn-ghost{
+    background:var(--surface);
+    color:var(--foreground);
+    border-color:var(--border);
+  }
+  .btn-ghost:hover{ background:var(--surface-hover); transform: translateY(-2px); }
+  .btn svg{ width:17px; height:17px; }
+
+  .hero-stats{
+    display:flex;
+    gap: clamp(20px,4vw,56px);
+    margin-top:56px;
+    flex-wrap:wrap;
+    justify-content:center;
+  }
+  .hero-stats div{ text-align:center; }
+  .hero-stats strong{
+    display:block;
+    font-size:1.5rem;
+    font-weight:800;
+    font-family:var(--font-mono);
+    background: linear-gradient(90deg,#fff,#c7cae8);
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+  }
+  .hero-stats span{
+    font-size:.78rem;
+    color:var(--foreground-muted);
+    letter-spacing:.02em;
+  }
+
+  .scroll-cue{
+    position:absolute;
+    bottom:5vh; left:50%;
+    transform:translateX(-50%);
+    display:flex; flex-direction:column; align-items:center; gap:8px;
+    font-size:.72rem; font-weight:600; letter-spacing:.05em; text-transform:uppercase;
+    color:var(--foreground-muted);
+    animation: bob 2.2s ease-in-out infinite;
+  }
+  @keyframes bob{
+    0%,100%{ transform:translate(-50%,0); opacity:.5; }
+    50%{ transform:translate(-50%,8px); opacity:1; }
+  }
+
+  /* ---------- Marquee ---------- */
+  .marquee{
+    position:relative; z-index:2;
+    border-top:1px solid var(--border);
+    border-bottom:1px solid var(--border);
+    background:var(--bg-deep);
+    padding: 18px 0;
+    overflow:hidden;
+  }
+  .marquee-track{
+    display:flex;
+    gap:56px;
+    width:max-content;
+    animation: marquee 26s linear infinite;
+  }
+  .marquee span{
+    font-family:var(--font-mono);
+    font-size:.85rem;
+    font-weight:500;
+    color:var(--foreground-muted);
+    letter-spacing:.02em;
+    white-space:nowrap;
+    display:flex; align-items:center; gap:10px;
+  }
+  .marquee span::before{ content:"◆"; color:var(--accent); font-size:.6rem; }
+  @keyframes marquee{ from{ transform:translateX(0); } to{ transform:translateX(-50%); } }
+
+  /* ---------- Video scrub section ---------- */
+  .scroll-track{ position: relative; height: 1400vh; }
+
+  .video-stage{
+    position: fixed;
+    top:0; left:0;
+    height:100vh; width:100vw;
+    overflow:hidden;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    background:#000;
+    z-index:1;
+    opacity:0;
+    pointer-events:none;
+  }
+  .video-stage.active{ opacity:1; pointer-events:auto; }
+
+  #scrub-img{ height:100%; width:100%; object-fit:cover; display:block; }
+
+  .loader{
+    position:absolute; inset:0;
+    display:flex; align-items:center; justify-content:center;
+    background:#000;
+    z-index:5;
+    transition: opacity .4s var(--ease);
+    color:var(--foreground-muted);
+    font-size:.85rem;
+    font-family:var(--font-mono);
+    gap:14px;
+    flex-direction:column;
+  }
+  .loader.hidden{ opacity:0; pointer-events:none; }
+  .loader .bar{ width:180px; height:3px; background:rgba(255,255,255,.12); border-radius:2px; overflow:hidden; }
+  .loader .bar-fill{ height:100%; width:0%; background: linear-gradient(90deg,var(--accent),var(--accent-2)); }
+
+  .stage-overlay{
+    position:absolute; inset:0;
+    display:flex; flex-direction:column;
+    align-items:center; justify-content:flex-end;
+    padding-bottom:10vh;
+    pointer-events:none;
+    background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, rgba(0,0,0,0) 40%);
+  }
+  .caption{
+    opacity:0;
+    transform: translateY(18px);
+    transition: opacity .3s var(--ease), transform .3s var(--ease);
+    text-align:center;
+    max-width:680px;
+    padding:0 24px;
+  }
+  .caption.active{ opacity:1; transform:translateY(0); }
+  .caption .tag{
+    display:inline-block;
+    font-family:var(--font-mono);
+    font-size:.72rem; font-weight:600;
+    color:var(--accent-2);
+    background:var(--accent-soft);
+    border:1px solid rgba(108,123,255,.35);
+    padding:5px 14px; border-radius:999px;
+    margin-bottom:14px;
+  }
+  .caption h2{
+    font-size: clamp(1.3rem, 3.6vw, 2.3rem);
+    font-weight:800;
+    letter-spacing:-.01em;
+    margin-bottom:.5rem;
+    text-shadow:0 2px 16px rgba(0,0,0,.6);
+  }
+  .caption p{
+    font-size: clamp(.88rem, 1.8vw, 1.05rem);
+    color:#d6d6dd;
+    text-shadow:0 2px 16px rgba(0,0,0,.6);
+    line-height:1.8;
+  }
+
+  .stage-progress{
+    position:absolute;
+    top:24px; left:50%; transform:translateX(-50%);
+    display:flex; gap:6px;
+    z-index:2;
+  }
+  .stage-progress span{
+    width:34px; height:3px; border-radius:2px;
+    background:rgba(255,255,255,.18);
+    overflow:hidden;
+    position:relative;
+  }
+  .stage-progress span i{
+    position:absolute; inset:0;
+    background:var(--accent);
+    width:0%;
+    transition: width .1s linear;
+  }
+
+  /* ---------- Content sections ---------- */
+  .section{ position:relative; z-index:2; background:var(--bg-base); padding: 14vh 6vw; }
+  .section-inner{ max-width:1080px; margin:0 auto; }
+  .section-head{ text-align:center; max-width:640px; margin: 0 auto 64px; }
+  .section-head .eyebrow{ margin-bottom:18px; }
+  .section-head h2{
+    font-size: clamp(1.8rem, 4vw, 2.7rem);
+    font-weight:800;
+    letter-spacing:-0.02em;
+    margin-bottom:16px;
+  }
+  .section-head p{ color:var(--foreground-muted); font-size:1.05rem; line-height:1.9; }
+
+  .feature-grid{ display:grid; grid-template-columns: repeat(3, 1fr); gap:20px; }
+  @media (max-width:860px){ .feature-grid{ grid-template-columns:1fr; } }
+  .feature-card{
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:32px 26px;
+    transition: transform .25s var(--ease), border-color .25s var(--ease), background .25s var(--ease);
+  }
+  .feature-card:hover{ transform: translateY(-6px); border-color: rgba(108,123,255,.45); background:var(--surface-hover); }
+  .feature-icon{
+    width:46px; height:46px; border-radius:12px;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--accent-soft); color:var(--accent);
+    margin-bottom:20px;
+  }
+  .feature-icon svg{ width:22px; height:22px; }
+  .feature-card h3{ font-size:1.1rem; font-weight:700; margin-bottom:10px; }
+  .feature-card p{ font-size:.92rem; color:var(--foreground-muted); line-height:1.85; }
+
+  /* ---------- How it works ---------- */
+  .steps{ display:flex; flex-direction:column; gap:14px; }
+  .step{
+    display:grid;
+    grid-template-columns: 52px 1fr;
+    gap:22px;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:var(--radius);
+    padding:26px 28px;
+    align-items:start;
+  }
+  .step-num{
+    width:40px; height:40px; border-radius:50%;
+    background: linear-gradient(180deg,#7C8AFF,var(--accent));
+    color:#fff;
+    display:flex; align-items:center; justify-content:center;
+    font-weight:700; font-family:var(--font-mono); font-size:.95rem;
+  }
+  .step-title-row{ display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:6px; }
+  .step h3{ font-size:1.05rem; font-weight:700; }
+  .step p{ color:var(--foreground-muted); font-size:.92rem; line-height:1.85; margin-bottom:14px; }
+
+  .code-block{
+    position:relative;
+    direction:ltr;
+    text-align:left;
+    font-family:var(--font-mono);
+    font-size:.8rem;
+    line-height:1.7;
+    background:var(--bg-deep);
+    border:1px solid var(--border);
+    border-radius:10px;
+    padding:16px 44px 16px 18px;
+    color:#c7c9e0;
+    overflow-x:auto;
+  }
+  .code-block .cm{ color:#6f7390; }
+  .code-block .kw{ color:var(--accent-2); }
+  .code-block .st{ color:#9de89b; }
+  .copy-btn{
+    position:absolute; top:10px; right:10px;
+    width:28px; height:28px;
+    display:flex; align-items:center; justify-content:center;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-radius:7px;
+    color:var(--foreground-muted);
+    cursor:pointer;
+    transition: color .2s var(--ease), background .2s var(--ease), border-color .2s var(--ease);
+  }
+  .copy-btn:hover{ color:var(--foreground); background:var(--surface-hover); border-color:rgba(255,255,255,.2); }
+  .copy-btn svg{ width:14px; height:14px; }
+  .copy-btn.copied{ color:var(--accent-2); border-color:rgba(108,123,255,.5); }
+
+  /* ---------- Final CTA ---------- */
+  .final-cta{
+    text-align:center;
+    background: radial-gradient(60% 80% at 50% 0%, rgba(108,123,255,.2), transparent 70%), var(--bg-base);
+  }
+  .final-cta h2{ margin-bottom:16px; }
+  .final-cta p{ max-width:520px; margin:0 auto 36px; color:var(--foreground-muted); line-height:1.9; }
+
+  footer{
+    position:relative; z-index:2;
+    text-align:center;
+    padding: 8vh 6vw 6vh;
+    color:var(--foreground-muted);
+    font-size:.85rem;
+    background:var(--bg-base);
+    border-top:1px solid var(--border);
+  }
+  footer a{ color:var(--accent-2); text-decoration:none; }
+  footer a:hover{ text-decoration:underline; }
+</style>
+</head>
+<body>
+
+<div class="grain"></div>
+<div class="cursor-glow" id="cursorGlow"></div>
+
+<div class="progress-bar"><div class="progress-bar-fill" id="progressFill"></div></div>
+
+<nav class="nav">
+  <div class="nav-brand"><span class="dot"></span> Scroll Cinema</div>
+  <a class="nav-link" href="https://github.com" target="_blank" rel="noopener">
+    <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.5 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.46-1.19-1.11-1.51-1.11-1.51-.9-.63.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05a9.3 9.3 0 0 1 2.5-.35c.85 0 1.71.12 2.5.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.79-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .28.18.61.69.5A10.26 10.26 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+    Star on GitHub
+  </a>
+</nav>
+
+<!-- Hero -->
+<section class="hero">
+  <span class="eyebrow"><span class="pulse"></span> Free &amp; Open Source Template</span>
+  <h1>Scroll and the video <span class="accent">comes alive</span></h1>
+  <p class="lead">
+    A drop-in technique for building pages where video scrubs frame-by-frame in lockstep with the user's scroll —
+    no lag, no fighting with <code style="font-family:var(--font-mono);font-size:.9em;">video.currentTime</code>, ready for any project.
+  </p>
+  <div class="hero-actions">
+    <a class="btn btn-primary" href="#demo">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+      See the demo
+    </a>
+    <a class="btn btn-ghost" href="#how">Read the docs</a>
+  </div>
+  <div class="hero-stats">
+    <div><strong>0ms</strong><span>Seek lag</span></div>
+    <div><strong>251</strong><span>Preloaded frames</span></div>
+    <div><strong>MIT</strong><span>License</span></div>
+  </div>
+  <div class="scroll-cue">
+    <span>Scroll down</span>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+  </div>
+</section>
+
+<div class="marquee">
+  <div class="marquee-track" id="marqueeTrack">
+    <span>HTML / CSS / VANILLA JS</span>
+    <span>GSAP + SCROLLTRIGGER</span>
+    <span>ZERO DEPENDENCIES</span>
+    <span>MIT LICENSED</span>
+    <span>DROP-IN DEPLOY</span>
+    <span>60FPS SCRUBBING</span>
+    <span>HTML / CSS / VANILLA JS</span>
+    <span>GSAP + SCROLLTRIGGER</span>
+    <span>ZERO DEPENDENCIES</span>
+    <span>MIT LICENSED</span>
+    <span>DROP-IN DEPLOY</span>
+    <span>60FPS SCRUBBING</span>
+  </div>
+</div>
+
+<!-- Scroll-driven video -->
+<div class="scroll-track" id="scrollTrack" data-anchor="demo"></div>
+
+<div class="video-stage" id="videoStage">
+  <img id="scrub-img" src="assets/frames/frame_0001.jpg" alt="Live frame of the scroll-driven video">
+
+  <div class="loader" id="loader">
+    <span>Loading frames…</span>
+    <div class="bar"><div class="bar-fill" id="loaderFill"></div></div>
+  </div>
+
+  <div class="stage-progress">
+    <span><i data-seg="0"></i></span>
+    <span><i data-seg="1"></i></span>
+    <span><i data-seg="2"></i></span>
+    <span><i data-seg="3"></i></span>
+  </div>
+
+  <div class="stage-overlay">
+    <div class="caption" data-range="0,0.22">
+      <span class="tag">01 · START</span>
+      <h2>The video starts at frame zero</h2>
+      <p>Right at the top of this section, your scroll position is mapped directly to a specific video frame.</p>
+    </div>
+    <div class="caption" data-range="0.22,0.48">
+      <h2>Every scroll tick, a new frame</h2>
+      <span class="tag">02 · MOTION</span>
+      <p>Instead of autoplay, frames are preloaded images swapped instantly — fast, and completely lag-free.</p>
+    </div>
+    <div class="caption" data-range="0.48,0.74">
+      <span class="tag">03 · CONTROL</span>
+      <h2>You're fully in control</h2>
+      <p>Scroll up to rewind, scroll down to play forward. Exactly like scrubbing a video timeline by hand.</p>
+    </div>
+    <div class="caption" data-range="0.74,1.0">
+      <span class="tag">04 · END</span>
+      <h2>And then, the final frame</h2>
+      <p>Once you reach the end of this section, the page eases smoothly into the next chapter.</p>
+    </div>
+  </div>
+</div>
+
+<!-- Features -->
+<section class="section">
+  <div class="section-inner">
+    <div class="section-head">
+      <span class="eyebrow">Why this approach</span>
+      <h2>Light, fast, and reliable</h2>
+      <p>Most scroll-video implementations seek a raw <code style="font-family:var(--font-mono);font-size:.9em;">&lt;video&gt;</code> tag, which is slow and janky on most browsers. This template preloads an image sequence instead — the same trick top-tier product sites use for this effect.</p>
+    </div>
+    <div class="feature-grid">
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></svg>
+        </div>
+        <h3>Zero seek lag</h3>
+        <p>No video decoding on scroll. Frames are lightweight preloaded images, and swapping between them is instant.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M12 18v3"/></svg>
+        </div>
+        <h3>Works everywhere</h3>
+        <p>Built on plain images, scroll math, and CSS/JS — no browser-specific video quirks to fight.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+        </div>
+        <h3>Drop in your own video</h3>
+        <p>Run one ffmpeg command to turn your clip into frames, swap the captions — that's the whole workflow.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- How it works -->
+<section class="section" id="how">
+  <div class="section-inner">
+    <div class="section-head">
+      <span class="eyebrow">Documentation</span>
+      <h2>How it works</h2>
+      <p>Three simple steps to turn any video into a scroll-driven experience.</p>
+    </div>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">1</div>
+        <div>
+          <h3>Convert the video to frames</h3>
+          <p>Use ffmpeg to turn your video into an image sequence at a lower frame rate (e.g. 6fps) and a smaller resolution.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy="ffmpeg -i video.mp4 -vf &quot;fps=6,scale=720:-1&quot; -q:v 4 frames/frame_%04d.jpg" aria-label="Copy command">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <span class="kw">ffmpeg</span> -i video.mp4 <span class="cm">\</span><br>
+            &nbsp;&nbsp;-vf <span class="st">"fps=6,scale=720:-1"</span> -q:v 4 <span class="cm">\</span><br>
+            &nbsp;&nbsp;frames/frame_%04d.jpg
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div>
+          <h3>Preload every frame</h3>
+          <p>All frames load in the background as Image objects; the page renders as soon as frame one is ready, then keeps loading quietly.</p>
+        </div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div>
+          <h3>Map scroll position to a frame</h3>
+          <p>Scroll position becomes a number between 0 and 1, and that number picks the current frame index.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy="const frame = Math.round(scrollFraction * (frameCount - 1));&#10;img.src = `frames/frame_${frame}.jpg`;" aria-label="Copy code">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <span class="kw">const</span> frame = <span class="kw">Math</span>.round(scrollFraction * (frameCount - 1));<br>
+            img.src = <span class="kw">`</span>frames/frame_<span class="kw">${frame}</span>.jpg<span class="kw">`</span>;
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Final CTA -->
+<section class="section final-cta">
+  <div class="section-inner">
+    <span class="eyebrow">Ready?</span>
+    <h2>Grab this template and ship it</h2>
+    <p>Full source, no heavy dependencies. Clone it, drop in your own video, deploy anywhere.</p>
+    <div class="hero-actions" style="justify-content:center;">
+      <a class="btn btn-primary" href="https://github.com" target="_blank" rel="noopener">
+        <svg viewBox="0 0 24 24" fill="currentColor" width="17" height="17"><path d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.5 0-.24-.01-1.04-.01-1.89-2.78.62-3.37-1.21-3.37-1.21-.46-1.19-1.11-1.51-1.11-1.51-.9-.63.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.89 1.56 2.34 1.11 2.91.85.09-.66.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05a9.3 9.3 0 0 1 2.5-.35c.85 0 1.71.12 2.5.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.79-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.47-.01 2.81 0 .28.18.61.69.5A10.26 10.26 0 0 0 22 12.25C22 6.58 17.52 2 12 2Z"/></svg>
+        Get it on GitHub
+      </a>
+      <a class="btn btn-ghost" href="#top" id="backTop">Back to top</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Built with the scroll-video technique · Open source under MIT · <a href="https://gsap.com" target="_blank" rel="noopener">GSAP</a>
+</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/ScrollTrigger.min.js"></script>
+<script>
+(function () {
+  const FRAME_COUNT = 251;
+  const FRAME_PATH = i => `assets/frames/frame_${String(i).padStart(4,'0')}.jpg`;
+
+  const displayImg = document.getElementById('scrub-img');
+  const track = document.getElementById('scrollTrack');
+  const stage = document.getElementById('videoStage');
+  const progressFill = document.getElementById('progressFill');
+  const captions = document.querySelectorAll('.caption');
+  const loader = document.getElementById('loader');
+  const loaderFill = document.getElementById('loaderFill');
+  const segFills = document.querySelectorAll('.stage-progress i');
+
+  const images = new Array(FRAME_COUNT);
+  let loadedCount = 0;
+  let currentFrame = -1;
+
+  function drawFrame(index) {
+    const img = images[index];
+    if (!img || (!img.complete && index !== 0)) return;
+    currentFrame = index;
+    displayImg.src = img.src;
+  }
+
+  function getScrollFraction() {
+    const rect = track.getBoundingClientRect();
+    const trackHeight = track.offsetHeight - window.innerHeight;
+    if (trackHeight <= 0) return { frac: 0, active: false };
+    const scrolled = -rect.top;
+    const frac = Math.min(1, Math.max(0, scrolled / trackHeight));
+    const active = rect.top <= 0 && rect.bottom > 0;
+    return { frac, active };
+  }
+
+  function onScroll() {
+    const { frac, active } = getScrollFraction();
+    stage.classList.toggle('active', active);
+
+    const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    const pageFrac = docHeight > 0 ? window.scrollY / docHeight : 0;
+    progressFill.style.width = (pageFrac * 100) + '%';
+
+    const frameIndex = Math.min(FRAME_COUNT - 1, Math.round(frac * (FRAME_COUNT - 1)));
+    if (frameIndex !== currentFrame) drawFrame(frameIndex);
+
+    captions.forEach(cap => {
+      const [start, end] = cap.dataset.range.split(',').map(Number);
+      cap.classList.toggle('active', frac >= start && frac <= end);
+    });
+
+    segFills.forEach((seg, i) => {
+      const start = i * 0.25;
+      const local = Math.min(1, Math.max(0, (frac - start) / 0.25));
+      seg.style.width = (local * 100) + '%';
+    });
+  }
+
+  let ticking = false;
+  function requestTick() {
+    if (!ticking) {
+      window.requestAnimationFrame(() => { onScroll(); ticking = false; });
+      ticking = true;
+    }
+  }
+
+  function preload() {
+    for (let i = 0; i < FRAME_COUNT; i++) {
+      const img = new Image();
+      img.src = FRAME_PATH(i + 1);
+      img.onload = img.onerror = () => {
+        loadedCount++;
+        loaderFill.style.width = Math.round((loadedCount / FRAME_COUNT) * 100) + '%';
+        if (i === 0) {
+          drawFrame(0);
+          loader.classList.add('hidden');
+        }
+      };
+      images[i] = img;
+    }
+  }
+
+  preload();
+  setTimeout(() => loader.classList.add('hidden'), 2000);
+
+  window.addEventListener('scroll', requestTick, { passive: true });
+  window.addEventListener('resize', onScroll);
+  window.addEventListener('load', onScroll);
+
+  document.getElementById('backTop').addEventListener('click', (e) => {
+    e.preventDefault();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  });
+
+  // ---- cursor glow (desktop only) ----
+  const glow = document.getElementById('cursorGlow');
+  if (window.matchMedia('(pointer: fine)').matches) {
+    window.addEventListener('mousemove', (e) => {
+      glow.classList.add('on');
+      glow.style.left = e.clientX + 'px';
+      glow.style.top = e.clientY + 'px';
+    }, { passive: true });
+    window.addEventListener('mouseleave', () => glow.classList.remove('on'));
+  }
+
+  // ---- copy-to-clipboard on code blocks ----
+  document.querySelectorAll('.copy-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const text = btn.getAttribute('data-copy');
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (err) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      btn.classList.add('copied');
+      setTimeout(() => btn.classList.remove('copied'), 1400);
+    });
+  });
+
+  // ---- GSAP reveal animations for regular content ----
+  if (window.gsap && window.ScrollTrigger) {
+    gsap.registerPlugin(ScrollTrigger);
+
+    gsap.from('.hero .eyebrow, .hero h1, .hero p.lead, .hero-actions, .hero-stats', {
+      opacity: 0,
+      y: 24,
+      duration: 0.7,
+      stagger: 0.08,
+      ease: 'power2.out',
+      delay: 0.1
+    });
+
+    document.querySelectorAll('.section-head').forEach(el => {
+      gsap.from(el.children, {
+        opacity: 0,
+        y: 20,
+        duration: 0.5,
+        stagger: 0.08,
+        ease: 'power2.out',
+        scrollTrigger: { trigger: el, start: 'top 85%' }
+      });
+    });
+
+    gsap.from('.feature-card', {
+      opacity: 0,
+      y: 24,
+      duration: 0.5,
+      stagger: 0.1,
+      ease: 'power2.out',
+      scrollTrigger: { trigger: '.feature-grid', start: 'top 85%' }
+    });
+
+    gsap.from('.step', {
+      opacity: 0,
+      y: 24,
+      duration: 0.5,
+      stagger: 0.12,
+      ease: 'power2.out',
+      scrollTrigger: { trigger: '.steps', start: 'top 85%' }
+    });
+
+    gsap.from('.final-cta .eyebrow, .final-cta h2, .final-cta p, .final-cta .hero-actions', {
+      opacity: 0,
+      y: 20,
+      duration: 0.5,
+      stagger: 0.08,
+      ease: 'power2.out',
+      scrollTrigger: { trigger: '.final-cta', start: 'top 80%' }
+    });
+
+    ScrollTrigger.addEventListener('refresh', onScroll);
+    ScrollTrigger.refresh();
+  }
+})();
+</script>
+
+</body>
+</html>
